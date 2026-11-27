@@ -1,0 +1,3 @@
+# Store text files with LF endings so Windows and Linux CI agree
+* text=auto eol=lf
+*.png binary

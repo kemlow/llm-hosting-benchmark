@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets
+.env
+
+# Model weights and large local files
+models/
+*.gguf
+*.safetensors
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
