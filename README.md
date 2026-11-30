@@ -1,5 +1,7 @@
 # llm-hosting-benchmark
 
+![CI](https://github.com/kemlow/llm-hosting-benchmark/actions/workflows/ci.yml/badge.svg)
+
 Choosing, serving and costing an LLM for privacy-sensitive message analysis.
 
 > **Status: work in progress.** This README will grow into the final report as each step is finished.
@@ -38,7 +40,7 @@ Which model should power it, where should that model run, and what will it cost?
 
 ## Roadmap
 
-- [ ] Define the evaluation task and metrics
+- [x] Define the evaluation task and metrics ([ADR 0001](docs/adr/0001-evaluation-task.md))
 - [ ] Build the evaluation pipeline (client, scoring, tests with a mock server)
 - [ ] Create a synthetic dataset with hand-checked answers
 - [ ] Shortlist and compare models
