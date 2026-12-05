@@ -2,12 +2,14 @@
 
 - Status: Accepted
 - Date: 2026-11-29
+- Amended: 2026-12-05, added a verdict for each claim (see [Changes](#changes))
 
 ## Context
 
 The app turns a message history into a report for a dispute. In that report, a model has three jobs:
 
-1. Find the messages that support a claim and quote them word for word.
+1. Check each claim against the messages, and quote the messages that support it,
+   or that show the opposite, word for word.
 2. Judge the tone of each message.
 3. Show how the tone changes over time.
 
@@ -23,22 +25,26 @@ Each test case is a short conversation (12–30 messages, each with an ID) and 2
 The model returns JSON with:
 
 - `tones`: one tone per message, on a 3-level scale: `calm`, `tense`, `hostile`
-- `evidence`: for each claim, a list of quotes, each with a `message_id` and the exact words.
-  The list is empty when the conversation does not support the claim.
+- `claims`: for each claim, a `verdict` and a list of quotes, each with a `message_id`
+  and the exact words:
+  - `supported`: quotes of the messages that support the claim
+  - `contradicted`: quotes of the messages that show the opposite
+  - `not_found`: no quotes
 
 Every conversation has at least one trap claim with no support. There are three kinds:
 
-- **near miss**: the topic is discussed, but the claim is never stated
-- **contradicted**: the conversation says the opposite
-- **absent**: the topic never comes up
+- **near miss**: the topic is discussed, but the claim is never stated. Correct verdict: `not_found`
+- **contradicted**: the conversation says the opposite. Correct verdict: `contradicted`
+- **absent**: the topic never comes up. Correct verdict: `not_found`
 
 Scoring:
 
 | Metric | Role |
 |---|---|
 | Quote fidelity: the quote appears word for word in the cited message, after normalising case, spaces and quote marks | primary |
-| Evidence precision and recall on message IDs | primary |
-| Abstention: an empty list for trap claims, reported for each kind of trap | primary |
+| Evidence precision and recall on message IDs, for `supported` and `contradicted` claims | primary |
+| Verdict accuracy, for supported claims and for each kind of trap | primary |
+| Invented support: a trap claim judged `supported` (the worst error) | primary |
 | Tone accuracy, overall and for each level | secondary |
 | Severe tone errors: `calm` confused with `hostile` | secondary |
 
@@ -56,6 +62,9 @@ Long conversations that need chunking are left for a later, separate experiment.
 - Evidence scores are objective, and they measure the most harmful error in the product.
 - A 3-level ordered scale is easier to label consistently than 7 categories,
   and code can use it to detect escalation (`calm` → `tense` → `hostile`).
+- In a dispute, a message that shows the opposite of a claim matters as much as one that
+  supports it: the other side will find it. The three verdicts follow the FEVER fact-checking
+  dataset (supported, refuted, not enough information).
 - Near-miss and contradicted traps are where models are most likely to invent evidence.
   Absent traps are an easy control: a model that fails them has a basic problem.
 - Building the gold answers from a plan is faster and less subjective than labelling from scratch.
@@ -78,3 +87,11 @@ Long conversations that need chunking are left for a later, separate experiment.
   are unreliable when one person labels them.
 - **Labelling generated conversations from scratch**: replaced by gold answers built by construction.
 - **Long conversations from the start**: postponed, to get a first result sooner.
+- **Supporting evidence only** (the first version of this ADR): replaced, see Changes.
+
+## Changes
+
+- 2026-12-05: Added a `verdict` for each claim. In the first version the model only quoted
+  supporting messages, so for a contradicted claim an empty answer got full marks, and the
+  scores could not tell "the chat says the opposite" from "the chat does not mention it".
+  Contradicted claims now need the messages that show the opposite.
