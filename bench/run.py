@@ -1,0 +1,123 @@
+"""Run a model on the dataset, save every raw reply with a record of the setup, then score it.
+
+Usage:
+    python -m bench.run --config configs/<name>.json [--data data/sample] [--limit 2]
+
+Writes, for a run ID like 20261210-153000-<config name>:
+    results/raw/<run_id>.jsonl       one raw reply per conversation
+    results/raw/<run_id>.meta.json   how the run was made (code version, machine, settings, data)
+    results/scores/<run_id>.json     the scores
+"""
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from bench.client import ask, make_client
+from bench.data import file_sha256, load_dataset
+from bench.prompt import build_messages
+from bench.score import print_summary, score_raw_file
+
+
+def git_state() -> dict:
+    """The exact code version, and whether there were uncommitted changes."""
+
+    def git(*args: str) -> str:
+        try:
+            return subprocess.run(
+                ["git", *args], capture_output=True, text=True, check=True
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+
+    return {"commit": git("rev-parse", "HEAD"), "uncommitted_changes": bool(git("status", "-s"))}
+
+
+def machine_info() -> dict:
+    return {
+        "platform": platform.platform(),
+        "processor": platform.processor(),
+        "cpu_count": os.cpu_count(),
+        "python": platform.python_version(),
+    }
+
+
+def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -> str:
+    """Generate replies for the dataset and save them. Returns the run ID."""
+    started = datetime.now()
+    run_id = f"{started:%Y%m%d-%H%M%S}-{config['name']}"
+    raw_dir = out_dir / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    conversations, _ = load_dataset(data_dir)  # gold answers are not used here
+    if limit:
+        conversations = conversations[:limit]
+
+    client = make_client(config)
+    raw_path = raw_dir / f"{run_id}.jsonl"
+    with raw_path.open("w", encoding="utf-8", newline="\n") as f:
+        for i, conv in enumerate(conversations, start=1):
+            reply = ask(client, config, build_messages(conv))
+            status = f"error: {reply.error}" if reply.error else f"{reply.seconds:.1f} s"
+            print(f"[{i}/{len(conversations)}] {conv['conv_id']}  {status}", flush=True)
+            record = {
+                "conv_id": conv["conv_id"],
+                "reply": reply.text,
+                "seconds": reply.seconds,
+                "prompt_tokens": reply.prompt_tokens,
+                "completion_tokens": reply.completion_tokens,
+                "error": reply.error,
+            }
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    meta = {
+        "run_id": run_id,
+        # sys.argv[0] is the full path of this file, which would show the local user name.
+        "command": ["python", "-m", "bench.run", *sys.argv[1:]],
+        "started": started.isoformat(timespec="seconds"),
+        "finished": datetime.now().isoformat(timespec="seconds"),
+        "git": git_state(),
+        "machine": machine_info(),
+        "config": config,
+        "data": {
+            "dir": data_dir.as_posix(),
+            "conversations_sha256": file_sha256(data_dir / "conversations.jsonl"),
+            "conversations_used": len(conversations),
+        },
+    }
+    meta_path = raw_dir / f"{run_id}.meta.json"
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return run_id
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run a model on the dataset and score it.")
+    parser.add_argument("--config", type=Path, required=True, help="a file in configs/")
+    parser.add_argument("--data", type=Path, default=Path("data/sample"))
+    parser.add_argument("--out", type=Path, default=Path("results"))
+    parser.add_argument("--limit", type=int, help="only use the first N conversations")
+    args = parser.parse_args()
+
+    load_dotenv()  # API keys come from .env, never from the config file
+    config = json.loads(args.config.read_text(encoding="utf-8"))
+    run_id = run(config, args.data, args.out, args.limit)
+
+    summary = score_raw_file(args.out / "raw" / f"{run_id}.jsonl", args.data)
+    scores_dir = args.out / "scores"
+    scores_dir.mkdir(parents=True, exist_ok=True)
+    scores_path = scores_dir / f"{run_id}.json"
+    scores_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    print(f"\nRun {run_id}")
+    print_summary(summary)
+
+
+if __name__ == "__main__":
+    main()

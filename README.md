@@ -36,18 +36,39 @@ Which model should power it, where should that model run, and what will it cost?
 - **Synthetic data only.** No real messages are used or stored.
 - **Reproducible.** Every result records the commit, machine, model version and settings.
 - **Sourced numbers.** Every price and licence has a source link and a date.
-- **No extra spending.** Only my own hardware, free tiers and subscriptions I already have.
+- **No extra spending.** Only my own hardware, free tiers, and credits and subscriptions I already have.
+
+## How to run
+
+Requires Python 3.12 and a server with an OpenAI-compatible API (for example Ollama).
+
+```bash
+python -m venv .venv
+# activate it: .venv\Scripts\activate on Windows, source .venv/bin/activate on macOS or Linux
+pip install -r requirements.txt -r requirements-dev.txt
+
+pytest                                                     # tests, using a mock server
+python -m bench.run --config configs/<name>.json --limit 2 # run a model and score it
+python -m bench.score results/raw/<run_id>.jsonl           # score saved replies again
+```
+
+Each run saves the raw replies, a record of the setup (commit, machine, settings, data)
+and the scores in `results/`. See [configs/README.md](configs/README.md) for the config format.
 
 ## Roadmap
 
 - [x] Define the evaluation task and metrics ([ADR 0001](docs/adr/0001-evaluation-task.md))
-- [ ] Build the evaluation pipeline (client, scoring, tests with a mock server)
-- [ ] Create a synthetic dataset with hand-checked answers
-- [ ] Shortlist and compare models
-- [ ] Measure serving speed on a laptop, a desktop GPU and cloud GPUs
-- [ ] Build the cost model
+- [x] Build the evaluation pipeline (client, scoring, tests with a mock server)
+- [ ] First run: a small model on a laptop CPU, on the 4 sample conversations
+- [ ] Serving proof of concept: a model server in Docker, reached through the same OpenAI-compatible API
+- [ ] First speed test on a desktop GPU: Ollama vs vLLM, 1 to 16 users at once, short and long inputs
+- [ ] Create a synthetic dataset (60–80 conversations) with answers built by construction
+- [ ] Compare models: small and larger open models, and hosted APIs, with confidence intervals
+- [ ] Full speed tests: laptop CPU, desktop GPU and a cloud GPU
+- [ ] Build the cost model: hosted API vs rented GPU vs own server vs the user's computer
 - [ ] Write up privacy and UK GDPR notes
 - [ ] Final recommendation
+- [ ] Extras: deploy the proof of concept on Kubernetes; test a fast "decision model" for tone labels
 
 ## Hardware
 
