@@ -1,0 +1,73 @@
+"""End-to-end tests: run the whole pipeline against the mock server."""
+
+import json
+import re
+from pathlib import Path
+
+from bench.data import load_dataset
+from bench.run import run
+from bench.score import score_raw_file
+from tests.mock_server import mock_server
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "sample"
+CONVERSATIONS, GOLD = load_dataset(DATA_DIR)
+TEXTS = {m["id"]: m["text"] for c in CONVERSATIONS for m in c["messages"]}
+
+
+def perfect_reply(messages: list[dict]) -> str:
+    """Read the conversation ID from the prompt and reply with the gold answer."""
+    conv_id = re.search(r"\[(s\d+)-m\d+\]", messages[-1]["content"]).group(1)
+    gold = GOLD[conv_id]
+    claims = {
+        claim_id: {
+            "verdict": expected["verdict"],
+            "quotes": [{"message_id": i, "text": TEXTS[i]} for i in expected["required"]],
+        }
+        for claim_id, expected in gold["evidence"].items()
+    }
+    answer = json.dumps({"tones": gold["tones"], "claims": claims}, ensure_ascii=False)
+    # Wrap it the way many models do, to test the parser too.
+    return f"<think>Let me check each claim.</think>\n```json\n{answer}\n```"
+
+
+def run_with_mock(make_reply, tmp_path: Path, limit: int | None = None) -> tuple[str, dict]:
+    with mock_server(make_reply) as base_url:
+        config = {"name": "mock", "base_url": base_url, "model": "mock-model"}
+        run_id = run(config, DATA_DIR, tmp_path, limit)
+    return run_id, score_raw_file(tmp_path / "raw" / f"{run_id}.jsonl", DATA_DIR)
+
+
+def test_perfect_replies_get_full_marks(tmp_path):
+    _, summary = run_with_mock(perfect_reply, tmp_path)
+    assert summary["conversations"] == len(CONVERSATIONS)
+    assert summary["requests_failed"] == 0
+    assert summary["replies_parsed"] == 1
+    assert summary["quote_fidelity"] == 1
+    assert summary["evidence_recall"] == 1
+    assert summary["invented_support"] == 0
+    assert summary["tone_accuracy"] == 1
+
+
+def test_run_saves_raw_replies_and_a_record_of_the_setup(tmp_path):
+    run_id, _ = run_with_mock(perfect_reply, tmp_path, limit=2)
+    raw = (tmp_path / "raw" / f"{run_id}.jsonl").read_text(encoding="utf-8").splitlines()
+    meta = json.loads((tmp_path / "raw" / f"{run_id}.meta.json").read_text(encoding="utf-8"))
+    assert len(raw) == 2
+    assert meta["config"]["model"] == "mock-model"
+    assert meta["data"]["conversations_used"] == 2
+    assert len(meta["data"]["conversations_sha256"]) == 64
+    assert "commit" in meta["git"]
+
+
+def test_unreadable_replies_are_scored_as_wrong(tmp_path):
+    _, summary = run_with_mock(lambda messages: "I cannot answer that.", tmp_path)
+    assert summary["replies_parsed"] == 0
+    assert summary["tone_accuracy"] == 0
+    assert summary["evidence_recall"] == 0
+
+
+def test_server_errors_are_recorded_and_the_run_goes_on(tmp_path):
+    _, summary = run_with_mock(lambda messages: None, tmp_path)
+    assert summary["conversations"] == len(CONVERSATIONS)
+    assert summary["requests_failed"] == len(CONVERSATIONS)
+    assert summary["tone_accuracy"] == 0
