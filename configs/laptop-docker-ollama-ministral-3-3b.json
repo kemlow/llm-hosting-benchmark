@@ -1,0 +1,10 @@
+{
+  "name": "laptop-docker-ollama-ministral-3-3b",
+  "base_url": "http://127.0.0.1:11435/v1",
+  "model": "ministral-3:3b",
+  "api_key_env": null,
+  "temperature": 0,
+  "max_tokens": 4096,
+  "timeout_seconds": 900,
+  "json_mode": true
+}
