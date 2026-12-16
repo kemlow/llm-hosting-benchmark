@@ -59,7 +59,7 @@ and the scores in `results/`. See [configs/README.md](configs/README.md) for the
 
 - [x] Define the evaluation task and metrics ([ADR 0001](docs/adr/0001-evaluation-task.md))
 - [x] Build the evaluation pipeline (client, scoring, tests with a mock server)
-- [ ] First run: a small model on a laptop CPU, on the 4 sample conversations
+- [x] First run: a small model on a laptop CPU, on the 4 sample conversations ([experiment log](docs/experiment-log.md))
 - [ ] Serving proof of concept: a model server in Docker, reached through the same OpenAI-compatible API
 - [ ] First speed test on a desktop GPU: Ollama vs vLLM, 1 to 16 users at once, short and long inputs
 - [ ] Create a synthetic dataset (60–80 conversations) with answers built by construction
