@@ -27,3 +27,15 @@ run's `.meta.json`, so never put a secret in it.
 | `timeout_seconds` | How long to wait for one reply. |
 | `json_mode` | Ask the server for JSON output, if it supports it. |
 | `extra_body` | Optional. Extra settings that only some servers know, sent as they are. For example, `{"reasoning_effort": "none"}` turns off thinking in Ollama. |
+
+## Before a run
+
+With Ollama, unload the model first:
+
+```bash
+ollama stop <model>
+```
+
+Ollama keeps old prompts in memory while a model is loaded. Reusing them makes a repeated run
+faster and seems to change some answers, even with temperature 0
+(see the [experiment log](../docs/experiment-log.md)).
