@@ -18,7 +18,7 @@ run's `.meta.json`, so never put a secret in it.
 
 | Field | Meaning |
 |---|---|
-| `name` | Short name used in result file names. Letters, digits and `-` only. |
+| `name` | Short name used in result file names: machine, engine, model. Letters, digits and `-` only. |
 | `base_url` | Address of an OpenAI-compatible API, ending in `/v1`. For a local server, write `127.0.0.1`, not `localhost`: on Windows, `localhost` can add about 2 seconds to each new connection, which would spoil speed results. |
 | `model` | Model name as the server knows it. |
 | `api_key_env` | Name of the environment variable (set in `.env`) that holds the API key. `null` for local servers. |
@@ -26,3 +26,4 @@ run's `.meta.json`, so never put a secret in it.
 | `max_tokens` | Longest reply allowed. |
 | `timeout_seconds` | How long to wait for one reply. |
 | `json_mode` | Ask the server for JSON output, if it supports it. |
+| `extra_body` | Optional. Extra settings that only some servers know, sent as they are. For example, `{"reasoning_effort": "none"}` turns off thinking in Ollama. |
