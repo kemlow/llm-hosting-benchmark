@@ -41,6 +41,7 @@ Which model should power it, where should that model run, and what will it cost?
 ## How to run
 
 Requires Python 3.12 and a server with an OpenAI-compatible API (for example Ollama).
+To start one in Docker with one command, see [deploy/README.md](deploy/README.md).
 
 ```bash
 python -m venv .venv
@@ -60,7 +61,7 @@ and the scores in `results/`. See [configs/README.md](configs/README.md) for the
 - [x] Define the evaluation task and metrics ([ADR 0001](docs/adr/0001-evaluation-task.md))
 - [x] Build the evaluation pipeline (client, scoring, tests with a mock server)
 - [x] First run: a small model on a laptop CPU, on the 4 sample conversations ([experiment log](docs/experiment-log.md))
-- [ ] Serving proof of concept: a model server in Docker, reached through the same OpenAI-compatible API
+- [x] Serving proof of concept: a model server in Docker, reached through the same OpenAI-compatible API ([how to run it](deploy/README.md))
 - [ ] First speed test on a desktop GPU: Ollama vs vLLM, 1 to 16 users at once, short and long inputs
 - [ ] Create a synthetic dataset (60–80 conversations) with answers built by construction
 - [ ] Compare models: small and larger open models, and hosted APIs, with confidence intervals

@@ -1,0 +1,38 @@
+# A model server in Docker. One command starts the server and downloads the model:
+#   docker compose -f deploy/ollama/compose.yaml up -d
+# The server is ready before the model is: the first download takes a few minutes.
+# See deploy/README.md.
+
+services:
+  ollama:
+    # The version and digest are pinned, so everyone runs exactly the same image.
+    image: &image ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "8192"  # the default (4096) could cut long prompts without a warning
+      OLLAMA_NO_CLOUD: "1"           # prompts never leave this machine
+      OLLAMA_NUM_PARALLEL: "1"       # one request at a time
+    ports:
+      # 127.0.0.1: only this computer can connect. Port 11435 leaves 11434 free
+      # for an Ollama that is installed without Docker.
+      - "127.0.0.1:11435:11434"
+    volumes:
+      - models:/root/.ollama  # keeps the model when the container is replaced
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # Runs once: downloads the model into the server, then stops.
+  download-model:
+    image: *image
+    environment:
+      OLLAMA_HOST: ollama:11434
+    command: ["pull", "ministral-3:3b"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  models:
