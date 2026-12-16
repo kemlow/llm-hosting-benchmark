@@ -1,7 +1,9 @@
 """Talk to any server with an OpenAI-compatible chat API (Ollama, vLLM, hosted APIs)."""
 
+import json
 import os
 import time
+import urllib.request
 from dataclasses import dataclass
 
 from openai import OpenAI
@@ -13,6 +15,7 @@ class Reply:
     seconds: float
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    finish_reason: str | None = None
     error: str | None = None
 
 
@@ -39,6 +42,9 @@ def ask(client: OpenAI, config: dict, messages: list[dict]) -> Reply:
     }
     if config.get("json_mode"):
         options["response_format"] = {"type": "json_object"}
+    if config.get("extra_body"):
+        # Settings that only some servers know, such as turning off a model's thinking mode.
+        options["extra_body"] = config["extra_body"]
 
     start = time.perf_counter()
     try:
@@ -53,4 +59,36 @@ def ask(client: OpenAI, config: dict, messages: list[dict]) -> Reply:
         seconds=seconds,
         prompt_tokens=usage.prompt_tokens if usage else None,
         completion_tokens=usage.completion_tokens if usage else None,
+        finish_reason=response.choices[0].finish_reason,
     )
+
+
+def server_info(config: dict) -> dict:
+    """Ask the server which model version it runs, so a result can be traced to it.
+
+    `model` is the server's own entry for the model. `ollama` has the Ollama version and the
+    exact model file (its digest), or None for other servers. Nothing here can stop a run.
+    """
+    info = {"model": None, "ollama": None}
+    try:
+        for model in make_client(config).models.list():
+            if model.id == config["model"]:
+                info["model"] = model.model_dump()
+    except Exception:  # The run itself will show if the server is really broken.
+        return info
+
+    if not config.get("api_key_env"):  # Ollama's own API only exists on local servers.
+        root = config["base_url"].removesuffix("/v1")
+        try:
+            version = get_json(f"{root}/api/version")["version"]
+            models = get_json(f"{root}/api/tags")["models"]
+        except (OSError, ValueError, KeyError):
+            return info
+        entry = next((m for m in models if m["name"] == config["model"]), None)
+        info["ollama"] = {"version": version, "model": entry}
+    return info
+
+
+def get_json(url: str) -> dict:
+    with urllib.request.urlopen(url, timeout=10) as response:
+        return json.load(response)

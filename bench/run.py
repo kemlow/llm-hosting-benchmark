@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 from datetime import datetime
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from bench.client import ask, make_client
+from bench.client import ask, make_client, server_info
 from bench.data import file_sha256, load_dataset
 from bench.prompt import build_messages
 from bench.score import print_summary, score_raw_file
@@ -40,10 +41,20 @@ def git_state() -> dict:
     return {"commit": git("rev-parse", "HEAD"), "uncommitted_changes": bool(git("status", "-s"))}
 
 
+def cpu_name() -> str:
+    """The processor's name. Python often leaves it empty on Linux, so ask the system first."""
+    try:
+        cpu_info = Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    except OSError:  # not Linux
+        return platform.processor()
+    match = re.search(r"^model name\s*:\s*(.+)$", cpu_info, re.MULTILINE)
+    return match.group(1) if match else platform.processor()
+
+
 def machine_info() -> dict:
     return {
         "platform": platform.platform(),
-        "processor": platform.processor(),
+        "processor": cpu_name(),
         "cpu_count": os.cpu_count(),
         "python": platform.python_version(),
     }
@@ -52,6 +63,7 @@ def machine_info() -> dict:
 def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -> str:
     """Generate replies for the dataset and save them. Returns the run ID."""
     started = datetime.now()
+    git = git_state()  # read first, or this run's own files would count as uncommitted changes
     run_id = f"{started:%Y%m%d-%H%M%S}-{config['name']}"
     raw_dir = out_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -73,6 +85,7 @@ def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -
                 "seconds": reply.seconds,
                 "prompt_tokens": reply.prompt_tokens,
                 "completion_tokens": reply.completion_tokens,
+                "finish_reason": reply.finish_reason,
                 "error": reply.error,
             }
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -83,8 +96,9 @@ def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -
         "command": ["python", "-m", "bench.run", *sys.argv[1:]],
         "started": started.isoformat(timespec="seconds"),
         "finished": datetime.now().isoformat(timespec="seconds"),
-        "git": git_state(),
+        "git": git,
         "machine": machine_info(),
+        "server": server_info(config),
         "config": config,
         "data": {
             "dir": data_dir.as_posix(),

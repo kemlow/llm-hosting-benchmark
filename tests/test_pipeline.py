@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import bench.run
+from bench.client import server_info
 from bench.data import load_dataset
 from bench.run import run
 from bench.score import score_raw_file
@@ -71,3 +73,47 @@ def test_server_errors_are_recorded_and_the_run_goes_on(tmp_path):
     assert summary["conversations"] == len(CONVERSATIONS)
     assert summary["requests_failed"] == len(CONVERSATIONS)
     assert summary["tone_accuracy"] == 0
+
+
+def test_extra_body_is_sent_to_the_server(tmp_path):
+    requests = []
+    with mock_server(perfect_reply, requests) as base_url:
+        config = {"name": "mock", "base_url": base_url, "model": "mock-model"}
+        config["extra_body"] = {"reasoning_effort": "none"}
+        run(config, DATA_DIR, tmp_path, limit=1)
+    assert requests[0]["reasoning_effort"] == "none"
+
+
+def test_run_records_the_model_version_on_the_server(tmp_path):
+    run_id, _ = run_with_mock(perfect_reply, tmp_path, limit=1)
+    meta = json.loads((tmp_path / "raw" / f"{run_id}.meta.json").read_text(encoding="utf-8"))
+    assert meta["server"]["model"]["id"] == "mock-model"
+    assert meta["server"]["ollama"]["version"] == "1.2.3"
+    assert meta["server"]["ollama"]["model"]["digest"] == "abc123"
+
+
+def test_server_info_is_empty_when_the_server_cannot_be_reached():
+    config = {"base_url": "http://127.0.0.1:1/v1", "model": "mock-model"}
+    assert server_info(config) == {"model": None, "ollama": None}
+
+
+def test_run_records_why_a_reply_stopped(tmp_path):
+    run_id, _ = run_with_mock(perfect_reply, tmp_path, limit=1)
+    raw = (tmp_path / "raw" / f"{run_id}.jsonl").read_text(encoding="utf-8")
+    assert json.loads(raw)["finish_reason"] == "stop"
+
+
+def test_machine_info_names_the_processor():
+    assert bench.run.machine_info()["processor"]
+
+
+def test_git_state_is_read_before_any_result_is_written(tmp_path, monkeypatch):
+    """The run's own result files must not count as uncommitted changes."""
+
+    def fake_git_state() -> dict:
+        return {"commit": "abc", "uncommitted_changes": (tmp_path / "raw").exists()}
+
+    monkeypatch.setattr(bench.run, "git_state", fake_git_state)
+    run_id, _ = run_with_mock(perfect_reply, tmp_path, limit=1)
+    meta = json.loads((tmp_path / "raw" / f"{run_id}.meta.json").read_text(encoding="utf-8"))
+    assert meta["git"]["uncommitted_changes"] is False
