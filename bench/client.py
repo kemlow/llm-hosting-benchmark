@@ -17,6 +17,8 @@ class Reply:
     completion_tokens: int | None = None
     finish_reason: str | None = None
     error: str | None = None
+    first_token_seconds: float | None = None  # only known when the reply is streamed
+    cached_tokens: int | None = None  # prompt tokens the server had already read, if it says so
 
 
 def make_client(config: dict) -> OpenAI:
@@ -32,8 +34,8 @@ def make_client(config: dict) -> OpenAI:
     )
 
 
-def ask(client: OpenAI, config: dict, messages: list[dict]) -> Reply:
-    """Send one request. Errors are returned in the Reply instead of stopping the run."""
+def request_options(config: dict, messages: list[dict]) -> dict:
+    """The settings to send with one request."""
     options = {
         "model": config["model"],
         "messages": messages,
@@ -45,10 +47,14 @@ def ask(client: OpenAI, config: dict, messages: list[dict]) -> Reply:
     if config.get("extra_body"):
         # Settings that only some servers know, such as turning off a model's thinking mode.
         options["extra_body"] = config["extra_body"]
+    return options
 
+
+def ask(client: OpenAI, config: dict, messages: list[dict]) -> Reply:
+    """Send one request. Errors are returned in the Reply instead of stopping the run."""
     start = time.perf_counter()
     try:
-        response = client.chat.completions.create(**options)
+        response = client.chat.completions.create(**request_options(config, messages))
     except Exception as error:  # Any failure is recorded, and the run goes on.
         return Reply(text="", seconds=time.perf_counter() - start, error=repr(error))
     seconds = time.perf_counter() - start
@@ -61,6 +67,34 @@ def ask(client: OpenAI, config: dict, messages: list[dict]) -> Reply:
         completion_tokens=usage.completion_tokens if usage else None,
         finish_reason=response.choices[0].finish_reason,
     )
+
+
+def ask_stream(client: OpenAI, config: dict, messages: list[dict]) -> Reply:
+    """Like `ask`, but read the reply piece by piece to see when the first piece arrives."""
+    reply = Reply(text="", seconds=0)
+    start = time.perf_counter()
+    try:
+        stream = client.chat.completions.create(
+            **request_options(config, messages),
+            stream=True,
+            stream_options={"include_usage": True},  # the last piece then has the token counts
+        )
+        for piece in stream:
+            if piece.choices:
+                text = piece.choices[0].delta.content or ""
+                if text and reply.first_token_seconds is None:
+                    reply.first_token_seconds = time.perf_counter() - start
+                reply.text += text
+                reply.finish_reason = piece.choices[0].finish_reason or reply.finish_reason
+            if piece.usage:
+                reply.prompt_tokens = piece.usage.prompt_tokens
+                reply.completion_tokens = piece.usage.completion_tokens
+                details = piece.usage.prompt_tokens_details
+                reply.cached_tokens = details.cached_tokens if details else None
+    except Exception as error:  # Any failure is recorded, and the run goes on.
+        reply.error = repr(error)
+    reply.seconds = time.perf_counter() - start
+    return reply
 
 
 def server_info(config: dict) -> dict:
