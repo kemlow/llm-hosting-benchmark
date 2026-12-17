@@ -6,12 +6,15 @@ where there is no GPU and no API key.
 
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Gets the chat messages of a request and returns the reply text, or None for an HTTP 500 error.
 ReplyFunction = Callable[[list[dict]], str | None]
+
+WORD_PAUSE = 0.01  # seconds between two words of a streamed reply
 
 GET_REPLIES = {
     "/v1/models": {
@@ -55,6 +58,9 @@ def mock_server(make_reply: ReplyFunction, requests: list[dict] | None = None) -
             if reply is None:
                 self.send_error(500, "mock server error")
                 return
+            if request.get("stream"):
+                self.send_stream(reply, request["model"])
+                return
             self.send_json(
                 {
                     "id": "mock-1",
@@ -71,6 +77,34 @@ def mock_server(make_reply: ReplyFunction, requests: list[dict] | None = None) -
                     "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150},
                 }
             )
+
+        def send_stream(self, reply: str, model: str) -> None:
+            """Send the reply word by word, with a short pause, then the token counts."""
+            words = reply.split()
+            base = {"id": "mock-1", "object": "chat.completion.chunk", "created": 0, "model": model}
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for i, word in enumerate(words):
+                last = i == len(words) - 1
+                choice = {
+                    "index": 0,
+                    "delta": {"content": word + " "},
+                    "finish_reason": "stop" if last else None,
+                }
+                self.send_event({**base, "choices": [choice]})
+                time.sleep(WORD_PAUSE)
+            usage = {
+                "prompt_tokens": 100,
+                "completion_tokens": len(words),
+                "total_tokens": 100 + len(words),
+                "prompt_tokens_details": {"cached_tokens": 3},
+            }
+            self.send_event({**base, "choices": [], "usage": usage})
+            self.wfile.write(b"data: [DONE]\n\n")
+
+        def send_event(self, content: dict) -> None:
+            self.wfile.write(f"data: {json.dumps(content)}\n\n".encode())
 
         def send_json(self, content: dict) -> None:
             body = json.dumps(content).encode()

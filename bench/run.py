@@ -60,6 +60,27 @@ def machine_info() -> dict:
     }
 
 
+def setup_record(
+    module: str, run_id: str, started: datetime, git: dict, config: dict, data_dir: Path
+) -> dict:
+    """How a run was made, so that it can be repeated. Call it when the run has finished."""
+    return {
+        "run_id": run_id,
+        # sys.argv[0] is the full path of the script, which would show the local user name.
+        "command": ["python", "-m", module, *sys.argv[1:]],
+        "started": started.isoformat(timespec="seconds"),
+        "finished": datetime.now().isoformat(timespec="seconds"),
+        "git": git,
+        "machine": machine_info(),
+        "server": server_info(config),
+        "config": config,
+        "data": {
+            "dir": data_dir.as_posix(),
+            "conversations_sha256": file_sha256(data_dir / "conversations.jsonl"),
+        },
+    }
+
+
 def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -> str:
     """Generate replies for the dataset and save them. Returns the run ID."""
     started = datetime.now()
@@ -90,22 +111,8 @@ def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -
             }
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
-    meta = {
-        "run_id": run_id,
-        # sys.argv[0] is the full path of this file, which would show the local user name.
-        "command": ["python", "-m", "bench.run", *sys.argv[1:]],
-        "started": started.isoformat(timespec="seconds"),
-        "finished": datetime.now().isoformat(timespec="seconds"),
-        "git": git,
-        "machine": machine_info(),
-        "server": server_info(config),
-        "config": config,
-        "data": {
-            "dir": data_dir.as_posix(),
-            "conversations_sha256": file_sha256(data_dir / "conversations.jsonl"),
-            "conversations_used": len(conversations),
-        },
-    }
+    meta = setup_record("bench.run", run_id, started, git, config, data_dir)
+    meta["data"]["conversations_used"] = len(conversations)
     meta_path = raw_dir / f"{run_id}.meta.json"
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return run_id

@@ -51,10 +51,12 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest                                                     # tests, using a mock server
 python -m bench.run --config configs/<name>.json --limit 2 # run a model and score it
 python -m bench.score results/raw/<run_id>.jsonl           # score saved replies again
+python -m bench.speed --config configs/<name>.json         # speed with 1, 2 and 4 users at once
 ```
 
 Each run saves the raw replies, a record of the setup (commit, machine, settings, data)
-and the scores in `results/`. See [configs/README.md](configs/README.md) for the config format.
+and the scores in `results/`. See [configs/README.md](configs/README.md) for the config format
+and [ADR 0002](docs/adr/0002-speed-test.md) for how the speed test works.
 
 ## Roadmap
 
