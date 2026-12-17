@@ -58,6 +58,7 @@ docker compose -f deploy/ollama/compose.yaml down -v   # stop and delete the mod
 | Port open on `127.0.0.1` only | Only programs on this computer can reach the model. The server has no password, so it must not be open to the network. |
 | Port 11435, not Ollama's usual 11434 | It can run next to an Ollama that is installed directly on the computer. |
 | Ollama's cloud features are off | Messages stay on this computer. |
+| The memory for old prompts is turned off | By default, Ollama can use up to 8 GB to remember prompts it has read. With long inputs, this used all the memory of a 16 GB laptop and the model crashed. It also keeps fewer private messages in memory. |
 | A health check | The model download starts only when the server is ready. |
 | A volume (disk space managed by Docker) for the model | The model is still there after a restart or an update. |
 
