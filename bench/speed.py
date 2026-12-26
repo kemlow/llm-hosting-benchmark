@@ -27,7 +27,7 @@ from statistics import median
 
 from dotenv import load_dotenv
 
-from bench.client import ask_stream, make_client
+from bench.client import ask_stream, make_client, server_info
 from bench.data import load_dataset
 from bench.prompt import build_messages
 from bench.run import git_state, setup_record
@@ -135,6 +135,7 @@ def run_speed_test(
     """Run every combination of input length and number of users. Returns the run ID and summary."""
     started = datetime.now()
     git = git_state()  # read first, or this run's own files would count as uncommitted changes
+    server = server_info(config)
     run_id = f"{started:%Y%m%d-%H%M%S}-{config['name']}"
     conversations, _ = load_dataset(data_dir)
     prompts = {
@@ -162,7 +163,7 @@ def run_speed_test(
     speed_dir.mkdir(parents=True, exist_ok=True)
     write_csv(speed_dir / f"{run_id}.csv", all_rows)
     write_csv(speed_dir / f"{run_id}.summary.csv", summary)
-    meta = setup_record("bench.speed", run_id, started, git, config, data_dir)
+    meta = setup_record("bench.speed", run_id, started, git, server, config, data_dir)
     meta["speed_test"] = {"inputs": inputs, "users": users, "rounds": rounds}
     meta_path = speed_dir / f"{run_id}.meta.json"
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")

@@ -16,14 +16,17 @@ ReplyFunction = Callable[[list[dict]], str | None]
 
 WORD_PAUSE = 0.01  # seconds between two words of a streamed reply
 
-GET_REPLIES = {
-    "/v1/models": {
-        "object": "list",
-        "data": [
-            {"id": "mock-model", "object": "model", "created": 0, "owned_by": "mock"},
-            {"id": "other-model", "object": "model", "created": 0, "owned_by": "mock"},
-        ],
-    },
+MODELS = {
+    "object": "list",
+    "data": [
+        {"id": "mock-model", "object": "model", "created": 0, "owned_by": "mock"},
+        {"id": "other-model", "object": "model", "created": 0, "owned_by": "mock"},
+    ],
+}
+
+# How each kind of server describes itself.
+OLLAMA_GET_REPLIES = {
+    "/v1/models": MODELS,
     "/api/version": {"version": "1.2.3"},
     "/api/tags": {
         "models": [
@@ -32,10 +35,15 @@ GET_REPLIES = {
         ]
     },
 }
+VLLM_GET_REPLIES = {"/v1/models": MODELS, "/version": {"version": "4.5.6"}}
 
 
 @contextmanager
-def mock_server(make_reply: ReplyFunction, requests: list[dict] | None = None) -> Iterator[str]:
+def mock_server(
+    make_reply: ReplyFunction,
+    requests: list[dict] | None = None,
+    get_replies: dict[str, dict] = OLLAMA_GET_REPLIES,
+) -> Iterator[str]:
     """Start the server on a free port, yield its base URL, and stop it afterwards.
 
     If a `requests` list is given, every chat request is added to it, so a test can check it.
@@ -43,11 +51,11 @@ def mock_server(make_reply: ReplyFunction, requests: list[dict] | None = None) -
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            """Describe the server and its model, the way Ollama does."""
-            if self.path not in GET_REPLIES:
+            """Describe the server and its model."""
+            if self.path not in get_replies:
                 self.send_error(404)
                 return
-            self.send_json(GET_REPLIES[self.path])
+            self.send_json(get_replies[self.path])
 
         def do_POST(self) -> None:
             length = int(self.headers["Content-Length"])
