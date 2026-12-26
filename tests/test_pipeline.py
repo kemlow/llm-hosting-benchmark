@@ -94,7 +94,9 @@ def test_run_records_the_model_version_on_the_server(tmp_path):
 
 def test_server_info_is_empty_when_the_server_cannot_be_reached():
     config = {"base_url": "http://127.0.0.1:1/v1", "model": "mock-model"}
-    assert server_info(config) == {"model": None, "ollama": None}
+    info = server_info(config)
+    assert info.pop("hardware")  # this computer, which can still be read
+    assert info == {"model": None, "ollama": None, "vllm": None, "round_trip_ms": None}
 
 
 def test_run_records_why_a_reply_stopped(tmp_path):

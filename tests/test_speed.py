@@ -114,6 +114,7 @@ def test_full_run(tmp_path):
     ]
     assert meta["command"][:3] == ["python", "-m", "bench.speed"]
     assert meta["speed_test"] == {"inputs": ["short", "long"], "users": [1, 2], "rounds": 2}
+    assert meta["server"]["hardware"]["processor"]
 
     assert len(requests) == 13  # the rows and one warm-up request, which is not in the results
     first_lines = {r["messages"][0]["content"].splitlines()[0] for r in requests}

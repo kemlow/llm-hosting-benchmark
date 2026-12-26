@@ -5,7 +5,7 @@ Usage:
 
 Writes, for a run ID like 20261210-153000-<config name>:
     results/raw/<run_id>.jsonl       one raw reply per conversation
-    results/raw/<run_id>.meta.json   how the run was made (code version, machine, settings, data)
+    results/raw/<run_id>.meta.json   how the run was made (code, machines, settings, data)
     results/scores/<run_id>.json     the scores
 """
 
@@ -52,6 +52,7 @@ def cpu_name() -> str:
 
 
 def machine_info() -> dict:
+    """The computer that sends the requests. The model may run on another one: see `server`."""
     return {
         "platform": platform.platform(),
         "processor": cpu_name(),
@@ -61,7 +62,13 @@ def machine_info() -> dict:
 
 
 def setup_record(
-    module: str, run_id: str, started: datetime, git: dict, config: dict, data_dir: Path
+    module: str,
+    run_id: str,
+    started: datetime,
+    git: dict,
+    server: dict,
+    config: dict,
+    data_dir: Path,
 ) -> dict:
     """How a run was made, so that it can be repeated. Call it when the run has finished."""
     return {
@@ -72,7 +79,7 @@ def setup_record(
         "finished": datetime.now().isoformat(timespec="seconds"),
         "git": git,
         "machine": machine_info(),
-        "server": server_info(config),
+        "server": server,
         "config": config,
         "data": {
             "dir": data_dir.as_posix(),
@@ -85,6 +92,7 @@ def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -
     """Generate replies for the dataset and save them. Returns the run ID."""
     started = datetime.now()
     git = git_state()  # read first, or this run's own files would count as uncommitted changes
+    server = server_info(config)
     run_id = f"{started:%Y%m%d-%H%M%S}-{config['name']}"
     raw_dir = out_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -111,7 +119,7 @@ def run(config: dict, data_dir: Path, out_dir: Path, limit: int | None = None) -
             }
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
-    meta = setup_record("bench.run", run_id, started, git, config, data_dir)
+    meta = setup_record("bench.run", run_id, started, git, server, config, data_dir)
     meta["data"]["conversations_used"] = len(conversations)
     meta_path = raw_dir / f"{run_id}.meta.json"
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
