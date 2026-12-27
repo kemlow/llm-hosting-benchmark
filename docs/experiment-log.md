@@ -18,7 +18,7 @@ What was run, what came out and what was learned, including failures. Newest fir
 
 | Metric | Run A: model just loaded | Run B: same run again |
 |---|---|---|
-| Quote fidelity | 92% (11 of 12 quotes) | 100% |
+| Quote fidelity | 92% (11 of 12 quotes) | 92% (11 of 12 quotes) |
 | Evidence precision | 90% | 88% |
 | Evidence recall | 67% | 50% |
 | Invented support | 1 of 8 traps | 1 of 8 traps |
@@ -41,7 +41,7 @@ Four conversations are too few to judge the model. The mistakes are still useful
 
 - **It corrected typos inside a quote.** The message says "youll get nothing back", but the quote
   says "you'll get nothing back". The prompt forbids this. The app must check every quote with
-  code and not trust the model.
+  code and not trust the model. Run B changed the same quote in the same way.
 - **It invented support.** It said the messages show that Jess asked for mediation.
   Nobody mentions mediation.
 - **It judged tone too mildly.** It labelled 9 of the 19 tense messages as calm.
@@ -53,6 +53,10 @@ Four conversations are too few to judge the model. The mistakes are still useful
 Temperature was 0, so we expected the same replies every time. One of the four replies changed
 between run A and run B. In run B the model wrote the claim IDs in the wrong format, so the scoring
 code could not find its verdicts for that conversation.
+
+**Correction, 2026-12-26.** This table first showed a quote fidelity of 100% for run B. The scoring
+code skipped the quotes under the wrong claim IDs, and one of them was the changed quote. It now
+checks every quote, and both runs were scored again. No other number changed.
 
 The most likely cause is Ollama's prompt cache. While a model stays loaded, Ollama keeps the prompts it has
 already read. In run B it reused them, which also made it faster. We checked this with more runs:

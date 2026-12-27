@@ -58,16 +58,18 @@ def score_conversation(conversation: dict, gold: dict, answer: dict) -> Counter:
     answer_tones = answer.get("tones") or {}
     answer_claims = answer.get("claims") or {}
 
-    for claim_id, expected in gold["evidence"].items():
-        claim_answer = answer_claims.get(claim_id) or {}
-        quotes = claim_answer.get("quotes") or []
-
-        # Quote fidelity: every quote must appear in the message it cites.
-        for quote in quotes:
+    # Quote fidelity: every quote must appear in the message it cites. This includes quotes under
+    # a claim ID that does not exist, so a model cannot hide a changed quote behind a wrong ID.
+    for claim_answer in answer_claims.values():
+        for quote in claim_answer.get("quotes") or []:
             counts["quotes"] += 1
             message_text = messages.get(quote.get("message_id"))
             if message_text is not None and quote_matches(quote.get("text", ""), message_text):
                 counts["quotes_faithful"] += 1
+
+    for claim_id, expected in gold["evidence"].items():
+        claim_answer = answer_claims.get(claim_id) or {}
+        quotes = claim_answer.get("quotes") or []
 
         # Verdict, grouped by kind of claim: supported, or the kind of trap.
         group = gold["traps"].get(claim_id, "supported")

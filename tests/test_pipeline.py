@@ -61,6 +61,16 @@ def test_run_saves_raw_replies_and_a_record_of_the_setup(tmp_path):
     assert "commit" in meta["git"]
 
 
+def test_saved_scores_match_the_saved_replies():
+    """If a scoring rule changes, the scores in results/ must be made again."""
+    results = DATA_DIR.parent.parent / "results"
+    score_files = sorted((results / "scores").glob("*.json"))
+    assert score_files
+    for path in score_files:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert score_raw_file(results / "raw" / f"{path.stem}.jsonl", DATA_DIR) == saved, path.name
+
+
 def test_unreadable_replies_are_scored_as_wrong(tmp_path):
     _, summary = run_with_mock(lambda messages: "I cannot answer that.", tmp_path)
     assert summary["replies_parsed"] == 0

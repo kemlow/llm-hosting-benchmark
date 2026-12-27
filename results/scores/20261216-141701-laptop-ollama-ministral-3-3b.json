@@ -2,7 +2,7 @@
   "conversations": 4,
   "requests_failed": 0,
   "replies_parsed": 1.0,
-  "quote_fidelity": 1.0,
+  "quote_fidelity": 0.9166666666666666,
   "evidence_precision": 0.875,
   "evidence_recall": 0.5,
   "verdict_accuracy_supported": 0.625,
