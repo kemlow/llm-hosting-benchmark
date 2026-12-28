@@ -142,6 +142,19 @@ def test_quote_citing_a_message_that_does_not_exist_is_not_faithful():
     assert score(answer)["quote_fidelity"] == 0.5
 
 
+def test_quotes_under_a_wrong_claim_id_are_checked_too():
+    # A real model once used the whole claim as its ID. Its verdict is lost, and that counts as
+    # wrong. Its quotes must still be checked, or a changed quote would go unnoticed.
+    answer = perfect_answer()
+    claim = answer["claims"].pop("t001-k1")
+    claim["quotes"][0]["text"] = "Not today."
+    answer["claims"]["[t001-k1] She cancelled."] = claim
+    result = score(answer)
+    assert result["quote_fidelity"] == 0.5
+    assert result["verdict_accuracy_supported"] == 0
+    assert result["evidence_recall"] == 0.5
+
+
 def test_citing_an_acceptable_message_is_not_wrong():
     answer = perfect_answer()
     answer["claims"]["t001-k1"]["quotes"].append({"message_id": "t001-m001", "text": "pick her up"})

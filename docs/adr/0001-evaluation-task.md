@@ -41,7 +41,7 @@ Scoring:
 
 | Metric | Role |
 |---|---|
-| Quote fidelity: the quote appears word for word in the cited message, after normalising case, spaces and quote marks | primary |
+| Quote fidelity: every quote in the reply appears word for word in the cited message, after normalising case, spaces and quote marks | primary |
 | Evidence precision and recall on message IDs, for `supported` and `contradicted` claims | primary |
 | Verdict accuracy, for supported claims and for each kind of trap | primary |
 | Invented support: a trap claim judged `supported` (the worst error) | primary |
@@ -95,3 +95,6 @@ Long conversations that need chunking are left for a later, separate experiment.
   supporting messages, so for a contradicted claim an empty answer got full marks, and the
   scores could not tell "the chat says the opposite" from "the chat does not mention it".
   Contradicted claims now need the messages that show the opposite.
+- 2026-12-26: Quote fidelity now checks quotes under a wrong claim ID too. Before, a model that
+  wrote the ID in the wrong format could hide a changed quote and get a better score. The verdict
+  under a wrong ID still counts as wrong.
