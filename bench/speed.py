@@ -6,6 +6,7 @@ Usage:
 
 Each user sends a request, waits for the full reply, then sends the next one. `--rounds` is the
 number of requests per user. The method is explained in docs/adr/0002-speed-test.md.
+Every request is saved as soon as it is finished, so a run that is interrupted is not lost.
 
 Writes, for a run ID like 20261217-100000-<config name>:
     results/speed/<run_id>.csv           one row per request
@@ -18,7 +19,9 @@ import csv
 import hashlib
 import json
 import math
+import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from itertools import cycle, islice
@@ -32,15 +35,18 @@ from bench.data import load_dataset
 from bench.prompt import build_messages
 from bench.run import git_state, setup_record
 
-LONG_MESSAGES = 160  # about 6,600 tokens, so prompt and reply fit in a context of 8,192
-REPLY_TOKENS = 128  # every reply stops here, so all requests ask for the same amount of work
+LONG_MESSAGES = 100  # about 4,800 tokens, so prompt and reply fit in a context of 8,192
+
+# Every reply stops here, so all requests ask for the same amount of work. This is close to the
+# length of a real answer, which has a tone label for every message (about 15 tokens each).
+REPLY_TOKENS = {"short": 400, "long": 1500}
 
 
 def long_conversation(conversations: list[dict]) -> dict:
     """Repeat the sample messages until the history is long. Only the length matters here."""
     messages = islice(cycle([m for c in conversations for m in c["messages"]]), LONG_MESSAGES)
     return {
-        "messages": [{**m, "id": f"m{i}"} for i, m in enumerate(messages, start=1)],
+        "messages": [{**m, "id": f"s000-m{i:03d}"} for i, m in enumerate(messages, start=1)],
         "claims": conversations[0]["claims"],
     }
 
@@ -54,8 +60,19 @@ def make_unique(prompt: list[dict], label: str) -> list[dict]:
     return [{**prompt[0], "content": f"Request {code}\n\n{prompt[0]['content']}"}, *prompt[1:]]
 
 
-def run_level(client, config: dict, prompt: list[dict], users: int, rounds: int, label: str):
-    """Send `rounds` requests for each of `users` users at the same time. Returns the rows."""
+def run_level(
+    client,
+    config: dict,
+    prompt: list[dict],
+    users: int,
+    rounds: int,
+    label: str,
+    save_row: Callable[[dict], None],
+) -> list[dict]:
+    """Send `rounds` requests for each of `users` users at the same time. Returns the rows.
+
+    `save_row` gets each row as soon as its request is finished.
+    """
     level_start = time.perf_counter()
 
     def one_user(user: int) -> list[dict]:
@@ -64,21 +81,21 @@ def run_level(client, config: dict, prompt: list[dict], users: int, rounds: int,
             messages = make_unique(prompt, f"{label}/{user}/{round_number}")
             sent_at = time.perf_counter() - level_start
             reply = ask_stream(client, config, messages)
-            rows.append(
-                {
-                    "users": users,
-                    "user": user,
-                    "round": round_number,
-                    "sent_at": sent_at,
-                    "first_token_seconds": reply.first_token_seconds,
-                    "seconds": reply.seconds,
-                    "prompt_tokens": reply.prompt_tokens,
-                    "cached_tokens": reply.cached_tokens,
-                    "completion_tokens": reply.completion_tokens,
-                    "finish_reason": reply.finish_reason,
-                    "error": reply.error,
-                }
-            )
+            row = {
+                "users": users,
+                "user": user,
+                "round": round_number,
+                "sent_at": sent_at,
+                "first_token_seconds": reply.first_token_seconds,
+                "seconds": reply.seconds,
+                "prompt_tokens": reply.prompt_tokens,
+                "cached_tokens": reply.cached_tokens,
+                "completion_tokens": reply.completion_tokens,
+                "finish_reason": reply.finish_reason,
+                "error": reply.error,
+            }
+            save_row(row)
+            rows.append(row)
         return rows
 
     with ThreadPoolExecutor(max_workers=users) as pool:
@@ -110,6 +127,7 @@ def summarise_level(rows: list[dict]) -> dict:
     return {
         "requests": len(rows),
         "failed": len(rows) - len(good),
+        "reply_tokens_p50": percentile([r["completion_tokens"] or 0 for r in good], 50),
         "first_token_p50": percentile(waits, 50),
         "first_token_p95": percentile(waits, 95),
         "seconds_p50": percentile(totals, 50),
@@ -119,14 +137,14 @@ def summarise_level(rows: list[dict]) -> dict:
     }
 
 
-def write_csv(path: Path, rows: list[dict]) -> None:
-    rounded = [
-        {k: round(v, 3) if isinstance(v, float) else v for k, v in row.items()} for row in rows
-    ]
-    with path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rounded)
+def add_to_csv(path: Path, row: dict) -> None:
+    """Add one row to the file. The first row also writes the column names."""
+    is_new = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(row), lineterminator="\n")
+        if is_new:
+            writer.writeheader()
+        writer.writerow({k: round(v, 3) if isinstance(v, float) else v for k, v in row.items()})
 
 
 def run_speed_test(
@@ -142,30 +160,46 @@ def run_speed_test(
         "short": build_messages(conversations[0]),
         "long": build_messages(long_conversation(conversations)),
     }
-    config = {**config, "max_tokens": REPLY_TOKENS}
     client = make_client(config)
 
     # The first request also loads the model, so it is sent before the test and not counted.
-    warm_up = ask_stream(client, config, make_unique(prompts["short"], f"{run_id}/warm-up"))
+    warm_up_config = {**config, "max_tokens": 16}
+    warm_up_prompt = make_unique(prompts["short"], f"{run_id}/warm-up")
+    warm_up = ask_stream(client, warm_up_config, warm_up_prompt)
     if warm_up.error:
         raise SystemExit(f"The server did not answer: {warm_up.error}")
 
-    all_rows, summary = [], []
-    for kind in inputs:
-        for n in users:
-            label = f"{run_id}/{kind}/{n}"
-            rows = run_level(client, config, prompts[kind], n, rounds, label)
-            all_rows += [{"input": kind, **row} for row in rows]
-            summary.append({"input": kind, "users": n, **summarise_level(rows)})
-            print_level(summary[-1])
-
     speed_dir = out_dir / "speed"
     speed_dir.mkdir(parents=True, exist_ok=True)
-    write_csv(speed_dir / f"{run_id}.csv", all_rows)
-    write_csv(speed_dir / f"{run_id}.summary.csv", summary)
-    meta = setup_record("bench.speed", run_id, started, git, server, config, data_dir)
-    meta["speed_test"] = {"inputs": inputs, "users": users, "rounds": rounds}
     meta_path = speed_dir / f"{run_id}.meta.json"
+    meta = setup_record("bench.speed", run_id, started, git, server, config, data_dir)
+    reply_tokens = {kind: REPLY_TOKENS[kind] for kind in inputs}
+    meta["speed_test"] = {
+        "inputs": inputs,
+        "users": users,
+        "rounds": rounds,
+        "reply_tokens": reply_tokens,  # used instead of the config's max_tokens
+    }
+    # Written now and again at the end. "finished": null shows that a run was interrupted.
+    meta_path.write_text(json.dumps({**meta, "finished": None}, indent=2) + "\n", encoding="utf-8")
+
+    lock = threading.Lock()  # two users can finish at the same moment
+    summary = []
+    for kind in inputs:
+
+        def save_row(row: dict, kind: str = kind) -> None:
+            with lock:
+                add_to_csv(speed_dir / f"{run_id}.csv", {"input": kind, **row})
+
+        level_config = {**config, "max_tokens": reply_tokens[kind]}
+        for n in users:
+            label = f"{run_id}/{kind}/{n}"
+            rows = run_level(client, level_config, prompts[kind], n, rounds, label, save_row)
+            summary.append({"input": kind, "users": n, **summarise_level(rows)})
+            add_to_csv(speed_dir / f"{run_id}.summary.csv", summary[-1])
+            print_level(summary[-1])
+
+    meta["finished"] = datetime.now().isoformat(timespec="seconds")
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return run_id, summary
 

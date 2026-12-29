@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import bench.speed
 from bench.client import ask_stream, make_client
 from bench.data import load_dataset
 from bench.speed import (
@@ -113,13 +114,44 @@ def test_full_run(tmp_path):
         ("long", "2", "4"),
     ]
     assert meta["command"][:3] == ["python", "-m", "bench.speed"]
-    assert meta["speed_test"] == {"inputs": ["short", "long"], "users": [1, 2], "rounds": 2}
+    assert meta["speed_test"] == {
+        "inputs": ["short", "long"],
+        "users": [1, 2],
+        "rounds": 2,
+        "reply_tokens": REPLY_TOKENS,
+    }
+    assert meta["finished"]
+    assert summary[0]["reply_tokens_p50"] == "2"
     assert meta["server"]["hardware"]["system"]
 
     assert len(requests) == 13  # the rows and one warm-up request, which is not in the results
     first_lines = {r["messages"][0]["content"].splitlines()[0] for r in requests}
     assert len(first_lines) == 13  # no prompt starts like another one
-    assert {r["max_tokens"] for r in requests} == {REPLY_TOKENS}
+    limits = [r["max_tokens"] for r in requests[1:]]  # without the warm-up
+    assert limits == [REPLY_TOKENS["short"]] * 6 + [REPLY_TOKENS["long"]] * 6
+
+
+def test_an_interrupted_run_keeps_the_finished_requests(tmp_path, monkeypatch):
+    replies = 0
+
+    def stop_at_the_third_request(client, config, messages):
+        nonlocal replies
+        replies += 1
+        if replies == 4:  # the first one is the warm-up
+            raise KeyboardInterrupt
+        return ask_stream(client, config, messages)
+
+    monkeypatch.setattr(bench.speed, "ask_stream", stop_at_the_third_request)
+    with mock_server(lambda _: "some words") as base_url:
+        config = {"name": "mock", "base_url": base_url, "model": "mock-model"}
+        with pytest.raises(KeyboardInterrupt):
+            run_speed_test(config, DATA_DIR, tmp_path, ["short"], [1], rounds=5)
+    speed_dir = tmp_path / "speed"
+    (rows_file,) = [p for p in speed_dir.glob("*.csv") if "summary" not in p.name]
+    (meta_file,) = speed_dir.glob("*.meta.json")
+    with rows_file.open(encoding="utf-8") as f:
+        assert len(list(csv.DictReader(f))) == 2
+    assert json.loads(meta_file.read_text(encoding="utf-8"))["finished"] is None
 
 
 def test_users_send_at_the_same_time(tmp_path):
