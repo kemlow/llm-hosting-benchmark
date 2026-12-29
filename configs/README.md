@@ -28,6 +28,7 @@ run's `.meta.json`, so never put a secret in it.
 | `timeout_seconds` | How long to wait for one reply. |
 | `json_mode` | Ask the server for JSON output, if it supports it. |
 | `extra_body` | Optional. Extra settings that only some servers know, sent as they are. For example, `{"reasoning_effort": "none"}` turns off thinking in Ollama. |
+| `server_settings` | How the server was started: the settings that change its speed or its answers, such as the context length. `bench` does not send or check them. They are here so that they are saved with every result. |
 
 ## A server on another computer
 

@@ -3,11 +3,11 @@
 import subprocess
 
 # Prints one "name: value" line for each fact. It only uses tools that a Linux server already has.
-# Only NVIDIA GPUs are listed.
+# On macOS it only finds the system and the number of processors. Only NVIDIA GPUs are listed.
 SCRIPT = r"""
 echo "system: $(uname -sr)"
 sed -n 's/^model name[[:space:]]*: /processor: /p' /proc/cpuinfo | head -n 1
-echo "cpu_count: $(nproc)"
+echo "cpu_count: $(getconf _NPROCESSORS_ONLN)"
 sed -n 's/^MemTotal: *\([0-9]*\) kB/memory_kib: \1/p' /proc/meminfo
 if command -v nvidia-smi > /dev/null; then
     nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader | sed 's/^/gpu: /'
@@ -30,9 +30,9 @@ def parse_hardware(output: str) -> dict:
             # If nvidia-smi fails, its message becomes the GPU's name, so a reader will see it.
             parts = zip(("name", "memory", "driver"), value.split(", "), strict=False)
             hardware["gpus"].append(dict(parts))
-        elif name == "memory_kib":
+        elif name == "memory_kib" and value.isdigit():
             hardware["memory_gib"] = round(int(value) / 1024**2, 1)
-        elif name == "cpu_count":
+        elif name == "cpu_count" and value.isdigit():
             hardware["cpu_count"] = int(value)
         elif name in ("system", "processor"):
             hardware[name] = value

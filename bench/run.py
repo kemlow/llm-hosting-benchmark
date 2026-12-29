@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 from datetime import datetime
+from importlib.metadata import version
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -38,7 +39,9 @@ def git_state() -> dict:
         except (OSError, subprocess.CalledProcessError):
             return ""
 
-    return {"commit": git("rev-parse", "HEAD"), "uncommitted_changes": bool(git("status", "-s"))}
+    # Earlier results do not change how a run works, so new files in results/ do not count.
+    changes = git("status", "-s", "--", ":/", ":(top,exclude)results")
+    return {"commit": git("rev-parse", "HEAD"), "uncommitted_changes": bool(changes)}
 
 
 def cpu_name() -> str:
@@ -58,6 +61,7 @@ def machine_info() -> dict:
         "processor": cpu_name(),
         "cpu_count": os.cpu_count(),
         "python": platform.python_version(),
+        "openai": version("openai"),  # the library that sends the requests
     }
 
 

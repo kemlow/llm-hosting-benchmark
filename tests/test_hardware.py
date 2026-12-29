@@ -65,15 +65,25 @@ def test_a_gpu_error_stays_visible():
     assert hardware["gpus"] == [{"name": "NVIDIA-SMI has failed"}]
 
 
+def test_an_unknown_number_stays_empty():
+    # For example when a command is missing on the computer, as `nproc` is on macOS.
+    hardware = parse_hardware("processor: Example CPU\ncpu_count: \nmemory_kib: \n")
+    assert hardware["processor"] == "Example CPU"
+    assert hardware["cpu_count"] is None
+    assert hardware["memory_gib"] is None
+
+
 def test_other_text_from_the_server_is_ignored():
     assert parse_hardware("Welcome: have a nice day\n" + GPU_SERVER) == parse_hardware(GPU_SERVER)
 
 
 def test_this_computer_can_be_read():
     hardware = read_hardware()
-    assert hardware["processor"]
+    assert hardware["system"]
     assert hardware["cpu_count"] > 0
-    assert hardware["memory_gib"] > 0
+    if hardware["system"].startswith("Linux"):
+        assert hardware["processor"]
+        assert hardware["memory_gib"] > 0
 
 
 def test_a_local_server_needs_no_extra_settings():
