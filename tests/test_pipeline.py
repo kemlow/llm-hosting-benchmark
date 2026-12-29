@@ -2,6 +2,7 @@
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import bench.run
@@ -117,6 +118,32 @@ def test_run_records_why_a_reply_stopped(tmp_path):
 
 def test_machine_info_names_the_processor():
     assert bench.run.machine_info()["processor"]
+
+
+def test_machine_info_has_the_version_of_the_client_library():
+    assert re.match(r"\d+\.\d+", bench.run.machine_info()["openai"])
+
+
+def test_only_changes_outside_results_count_as_uncommitted(tmp_path, monkeypatch):
+    """Two runs one after the other must both count as clean."""
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    (tmp_path / "bench").mkdir()
+    monkeypatch.chdir(tmp_path / "bench")  # it must also work from a folder inside the repo
+    (tmp_path / "results").mkdir()
+    (tmp_path / "results" / "earlier.csv").touch()
+    assert bench.run.git_state()["uncommitted_changes"] is False
+    (tmp_path / "bench" / "new.py").touch()
+    assert bench.run.git_state()["uncommitted_changes"] is True
+
+
+def test_docker_config_matches_the_compose_file():
+    """The settings in the config are what the results show, so they must be the real ones."""
+    root = DATA_DIR.parent.parent
+    compose = (root / "deploy" / "ollama" / "compose.yaml").read_text(encoding="utf-8")
+    server = compose.split("  ollama:\n")[1].split("  download-model:\n")[0]
+    config = root / "configs" / "laptop-docker-ollama-ministral-3-3b.json"
+    settings = json.loads(config.read_text(encoding="utf-8"))["server_settings"]
+    assert settings == dict(re.findall(r'^      ([A-Z_]+): "(.*?)"', server, re.MULTILINE))
 
 
 def test_git_state_is_read_before_any_result_is_written(tmp_path, monkeypatch):
