@@ -20,14 +20,17 @@ of the reply, the number of users, and what the server already has in memory.
 - **vLLM** later, on a GPU. It is built to serve many users at the same time.
 
 **Users.** Each simulated user sends a request, waits for the full reply, then sends the next one.
-We repeat the test with more users at the same time: 1, 2 and 4 on the laptop, up to 16 on a GPU.
+We repeat the test with more users at the same time, up to 16 on a GPU. The laptop stands for one
+person's computer, so long inputs are tested there with 1 user, and short inputs with 1, 2 and 4.
 
 **Inputs.** Two lengths, because a real message history is long:
 
 - short: one sample conversation, about 1,200 tokens
-- long: the sample messages repeated, about 6,600 tokens
+- long: the sample messages repeated to 100 messages, about 4,800 tokens
 
-**Replies** stop at 128 tokens, so every request asks for the same amount of work.
+**Replies** have a fixed maximum: 400 tokens for the short input and 1,500 for the long one. This is
+close to a real answer, which labels the tone of every message. Our prompt needs about 15 tokens
+for each label. So all requests ask for the same amount of work, and it is realistic work.
 
 **What we measure**
 
@@ -47,7 +50,8 @@ requests were at least this fast).
   read. The results also record how many prompt tokens the server reused.
 - One request is sent before the test and not counted, because it also loads the model.
 - Failed requests are counted, but their times are left out.
-- The results keep one row per request, so every number can be calculated again.
+- The results keep one row per request, so every number can be calculated again. Each row is saved
+  as soon as its request is finished, so an interrupted run is not lost.
 
 ## Why
 
@@ -60,8 +64,8 @@ requests were at least this fast).
 
 - Real users do not all send requests without a break, so this test shows a busy server.
 - With few requests, the p95 is close to the slowest request. We always show the number of requests.
-- A reply of 128 tokens is shorter than a real answer (about 500 tokens in the first run).
-  It keeps the test short on a slow computer.
+- Realistic replies make the test slow on a laptop: several minutes for each long request.
+- A model can stop before the maximum. The results show the length of the replies, so we can see it.
 - Ollama and vLLM use different file formats for small (4-bit) models. The two versions of a
   model are similar but not identical.
 
@@ -72,3 +76,11 @@ requests were at least this fast).
 - **Requests at random times**, like real traffic. This is more realistic, but harder to explain and
   to repeat. It can be added later.
 - **Short inputs only.** This would hide the biggest cost of long message histories: reading them.
+
+## Changes
+
+- 2026-12-29, before the first official speed results: replies were cut at 128 tokens, and the long
+  input had 160 messages. A real answer for 160 messages needs about 2,400 tokens for the tone
+  labels alone. So the test would have shown a much shorter time than a real report needs. The
+  prompt and the full answer together would also not fit in a context of 8,192 tokens. Now the
+  long input has 100 messages and the replies have a realistic length.
