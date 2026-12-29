@@ -1,4 +1,12 @@
 version: 2
+
+# The ruff version is in requirements-dev.txt and in .pre-commit-config.yaml. The group puts both
+# updates in one pull request, so the two versions stay the same.
+multi-ecosystem-groups:
+  python-tools:
+    schedule:
+      interval: weekly
+
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -9,7 +17,13 @@ updates:
       default-days: 7
   - package-ecosystem: pip
     directory: /
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: python-tools
+    cooldown:
+      default-days: 7
+  - package-ecosystem: pre-commit
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: python-tools
     cooldown:
       default-days: 7
